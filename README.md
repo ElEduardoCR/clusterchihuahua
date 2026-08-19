@@ -11,11 +11,15 @@ nadie ve un plano hasta firmar el NDA, y cada acceso queda registrado.**
 
 ## Cómo correrlo
 
+Necesitas una base PostgreSQL. Lo más rápido es un proyecto de Supabase (gratis);
+también sirve Postgres local con Docker. Los detalles están en
+[`docs/DESPLIEGUE-VERCEL.md`](docs/DESPLIEGUE-VERCEL.md#desarrollo-local-después-de-este-cambio).
+
 ```bash
 npm install
-cp .env.example .env
-npx prisma migrate dev
-npm run db:seed
+cp .env.example .env      # pega DATABASE_URL y DIRECT_URL
+npm run db:deploy         # aplica las migraciones
+npm run db:seed           # datos de demostración
 npm run dev
 ```
 
@@ -99,8 +103,9 @@ Hay una recomendación pendiente e importante al respecto (R-6 en `docs/LEGAL.md
 
 - **Next.js 16** (App Router, Server Actions) · **React 19** · **TypeScript**
 - **Tailwind CSS v4**
-- **Prisma 6** sobre **SQLite** en local, escrito para migrar a **Supabase/Postgres**
-  sin rediseño — ver [`docs/MIGRACION-SUPABASE.md`](docs/MIGRACION-SUPABASE.md)
+- **Prisma 6** sobre **PostgreSQL** (Supabase), con archivos en Supabase Storage
+  (bucket privado). Despliegue en **Vercel** —
+  ver [`docs/DESPLIEGUE-VERCEL.md`](docs/DESPLIEGUE-VERCEL.md)
 - Autenticación propia: bcrypt + JWT en cookie httpOnly + sesión revocable en base
 - Zod para validación
 
@@ -108,7 +113,8 @@ Hay una recomendación pendiente e importante al respecto (R-6 en `docs/LEGAL.md
 
 ```
 prisma/
-  schema.prisma              Esquema completo, comentado y compatible con Postgres
+  schema.prisma              Esquema completo y comentado (PostgreSQL)
+  migrations/                Init + bitácoras inmutables por trigger
   seed.ts                    Catálogos + 8 talleres + licitaciones de ejemplo
   templates/
     nda-estandar-v1.md       Convenio de confidencialidad del clúster
@@ -117,7 +123,7 @@ src/
     nda.ts                   Núcleo: render, firma, evidencia, bitácora
     access.ts                Niveles de acceso NONE / TEASER / CONFIDENTIAL
     auth.ts, session.ts      Sesión y control de identidad
-    storage.ts               Interfaz de almacenamiento (local hoy, Supabase después)
+    storage.ts               Almacenamiento: disco en local, Supabase en producción
     crypto.ts                SHA-256 y sello de cadena de evidencia
   app/
     (app)/                   Aplicación autenticada
@@ -130,7 +136,8 @@ src/
 content/legal/               Textos legales en Markdown, editables sin tocar código
 docs/
   LEGAL.md                   Análisis jurídico y recomendaciones
-  MIGRACION-SUPABASE.md      Guía de migración
+  DESPLIEGUE-VERCEL.md       Despliegue paso a paso y diagnóstico de errores
+  MIGRACION-SUPABASE.md      Decisiones sobre RLS, Auth y respaldos
   PENDIENTES.md              Qué falta antes de producción
 ```
 
@@ -141,9 +148,16 @@ docs/
 | `npm run dev` | Servidor de desarrollo |
 | `npm run build` | Compilación de producción |
 | `npm run typecheck` | Verificación de tipos |
+| `npm run db:deploy` | Aplica migraciones pendientes |
 | `npm run db:seed` | Siembra datos de ejemplo |
 | `npm run db:studio` | Explorador visual de la base |
 | `npm run db:reset` | Borra, migra y vuelve a sembrar |
+
+## Despliegue
+
+Está en Vercel + Supabase. Los pasos, las variables de entorno exactas y una
+tabla de diagnóstico de errores comunes están en
+[`docs/DESPLIEGUE-VERCEL.md`](docs/DESPLIEGUE-VERCEL.md).
 
 ## Antes de operar con talleres reales
 

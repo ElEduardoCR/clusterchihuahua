@@ -3,10 +3,17 @@
 Estado honesto del proyecto: la funcionalidad del clúster está completa y probada
 de punta a punta. Lo que sigue es lo que falta para operar con talleres reales.
 
+## Ya resuelto en el despliegue
+
+- [x] Migración a PostgreSQL/Supabase (`docs/DESPLIEGUE-VERCEL.md`)
+- [x] `prisma generate` en el build (fallaba en Vercel por caché de `node_modules`)
+- [x] Almacenamiento de archivos en Supabase Storage con bucket privado
+- [x] Bitácoras inmutables por trigger en Postgres
+
 ## Seguridad — bloqueantes
 
-- [ ] **Rotar `AUTH_SECRET`.** El de `.env` es de desarrollo. Generar con
-      `openssl rand -base64 48` y guardarlo fuera del repositorio.
+- [ ] **Rotar `AUTH_SECRET`.** El de `.env` es de desarrollo. En Vercel debe ser
+      uno distinto, generado con `openssl rand -base64 48`.
 - [ ] **Verificación de correo** en el alta. Hoy la cuenta queda activa de inmediato.
 - [ ] **Límite de intentos de inicio de sesión** por IP y por cuenta.
 - [ ] **HTTPS forzado** y cookie `secure` (ya condicionada a `NODE_ENV=production`).
@@ -45,6 +52,12 @@ de punta a punta. Lo que sigue es lo que falta para operar con talleres reales.
 - [ ] **Borradores** de solicitud. Hoy se publica de inmediato.
 - [ ] **Cierre automático** de licitaciones vencidas (hoy `closesAt` se respeta al
       cotizar, pero el estado no cambia solo).
+
+## Mantenimiento
+
+- [ ] **Migrar la configuración de seed a `prisma.config.ts`.** La clave
+      `package.json#prisma` está deprecada y desaparece en Prisma 7. Hoy solo
+      emite un aviso en el build.
 
 ## Calidad
 

@@ -1,22 +1,25 @@
 // Cluster de Manufactura de Chihuahua — esquema de datos
 //
-// IMPORTANTE (migracion a Supabase):
-// Este esquema esta escrito de forma deliberadamente compatible con PostgreSQL.
-//   * No se usan enums nativos de Prisma (SQLite no los soporta): los campos
-//     tipo enum son String y se validan en `src/lib/enums.ts` + Zod.
+// Base de datos: PostgreSQL (Supabase).
+//   * Los campos tipo enum son String y se validan en `src/lib/enums.ts` + Zod.
 //   * No se usan arrays escalares: se modelan con tablas de relacion.
 //   * No se usa Decimal: el dinero se guarda como Int en centavos (MXN).
-//   * Todos los ids son cuid() — portables a Postgres sin cambios.
-// Para migrar: `npm run db:pg` cambia el provider a postgresql y luego
-// `npx prisma migrate dev`. Ver docs/MIGRACION-SUPABASE.md
+//   * Todos los ids son cuid(), generados por la aplicacion.
+//
+// DATABASE_URL apunta al pooler de transacciones (puerto 6543) porque las
+// funciones serverless de Vercel abren muchas conexiones cortas.
+// DIRECT_URL apunta al pooler de sesion (puerto 5432) y solo lo usa
+// `prisma migrate`, que no puede correr a traves del pooler de transacciones.
+// Ver docs/DESPLIEGUE-VERCEL.md
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ---------------------------------------------------------------------------
