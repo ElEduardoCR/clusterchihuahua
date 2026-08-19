@@ -1,0 +1,725 @@
+// Cluster de Manufactura de Chihuahua — esquema de datos
+//
+// IMPORTANTE (migracion a Supabase):
+// Este esquema esta escrito de forma deliberadamente compatible con PostgreSQL.
+//   * No se usan enums nativos de Prisma (SQLite no los soporta): los campos
+//     tipo enum son String y se validan en `src/lib/enums.ts` + Zod.
+//   * No se usan arrays escalares: se modelan con tablas de relacion.
+//   * No se usa Decimal: el dinero se guarda como Int en centavos (MXN).
+//   * Todos los ids son cuid() — portables a Postgres sin cambios.
+// Para migrar: `npm run db:pg` cambia el provider a postgresql y luego
+// `npx prisma migrate dev`. Ver docs/MIGRACION-SUPABASE.md
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// IDENTIDAD Y ACCESO
+// ---------------------------------------------------------------------------
+
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  passwordHash    String
+  firstName       String
+  lastName        String
+  phone           String?
+  jobTitle        String?
+  // Rol dentro del taller: OWNER | ADMIN | MEMBER  (ver enums.ts)
+  role            String    @default("MEMBER")
+  // Facultad de representacion legal: quien puede firmar NDAs a nombre del taller
+  canSignLegal    Boolean   @default(false)
+  isPlatformAdmin Boolean   @default(false)
+  emailVerifiedAt DateTime?
+  lastLoginAt     DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  workshopId String?
+  workshop   Workshop? @relation(fields: [workshopId], references: [id], onDelete: SetNull)
+
+  sessions        Session[]
+  createdRfqs     Rfq[]            @relation("RfqCreatedBy")
+  ndaAcceptances  NdaAcceptance[]
+  auditLogs       AuditLog[]
+  notifications   Notification[]
+  uploadedFiles   Attachment[]
+  messages        Message[]
+  quotes          Quote[]
+  ndaTemplates    NdaTemplate[]
+  assetAccessLogs AssetAccessLog[]
+  sentInvitations RfqInvitation[]
+
+  @@index([workshopId])
+  @@map("users")
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// ---------------------------------------------------------------------------
+// TALLERES (el sujeto central de la plataforma)
+// ---------------------------------------------------------------------------
+
+model Workshop {
+  id            String  @id @default(cuid())
+  slug          String  @unique
+  legalName     String // Razon social
+  tradeName     String // Nombre comercial
+  rfc           String? @unique
+  description   String?
+  foundedYear   Int?
+  employeeCount String? // MICRO_1_10 | PEQUENA_11_50 | MEDIANA_51_250 | GRANDE_250_MAS
+
+  // Ubicacion
+  city       String
+  state      String  @default("Chihuahua")
+  address    String?
+  postalCode String?
+  latitude   Float?
+  longitude  Float?
+
+  // Contacto
+  website      String?
+  phone        String?
+  contactEmail String?
+  logoPath     String?
+
+  // Verificacion en el cluster: PENDING | VERIFIED | SUSPENDED | REJECTED
+  status          String    @default("PENDING")
+  verifiedAt      DateTime?
+  verifiedById    String?
+  rejectionReason String?
+
+  // Cumplimiento
+  acceptsNdaWork     Boolean @default(true)
+  exportControlAware Boolean @default(false) // Declara conocer ITAR/EAR
+  itarRegistered     Boolean @default(false)
+
+  // Capacidad comercial
+  acceptsRfq      Boolean @default(true)
+  minOrderCents   Int?
+  avgLeadTimeDays Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users          User[]
+  capabilities   WorkshopCapability[]
+  certifications WorkshopCertification[]
+  materials      WorkshopMaterial[]
+  equipment      Equipment[]
+
+  buyerRfqs       Rfq[]            @relation("RfqBuyer")
+  invitations     RfqInvitation[]
+  quotes          Quote[]
+  ndaAcceptances  NdaAcceptance[]
+  ndaTemplates    NdaTemplate[]
+  questions       RfqQuestion[]
+  sentMessages    Message[]        @relation("MessageFrom")
+  recvMessages    Message[]        @relation("MessageTo")
+  auditLogs       AuditLog[]
+  assetAccessLogs AssetAccessLog[]
+
+  @@index([status])
+  @@index([city])
+  @@map("workshops")
+}
+
+// --- Catalogos ---
+
+model Capability {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  name        String
+  // MAQUINADO | SOLDADURA | AUTOMATIZACION | LAMINA | ACABADOS | METROLOGIA | DISENO | ENSAMBLE | OTRO
+  category    String
+  description String?
+  sortOrder   Int     @default(0)
+
+  workshops WorkshopCapability[]
+  rfqs      RfqCapability[]
+
+  @@index([category])
+  @@map("capabilities")
+}
+
+model WorkshopCapability {
+  id           String     @id @default(cuid())
+  workshopId   String
+  capabilityId String
+  workshop     Workshop   @relation(fields: [workshopId], references: [id], onDelete: Cascade)
+  capability   Capability @relation(fields: [capabilityId], references: [id], onDelete: Cascade)
+
+  notes       String?
+  maxLengthMm Float?
+  maxWidthMm  Float?
+  maxHeightMm Float?
+  toleranceMm Float? // Tolerancia mas cerrada que sostiene
+  isPrimary   Boolean @default(false)
+
+  @@unique([workshopId, capabilityId])
+  @@index([capabilityId])
+  @@map("workshop_capabilities")
+}
+
+model Certification {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  name        String
+  issuingBody String?
+  description String?
+
+  workshops WorkshopCertification[]
+
+  @@map("certifications")
+}
+
+model WorkshopCertification {
+  id              String        @id @default(cuid())
+  workshopId      String
+  certificationId String
+  workshop        Workshop      @relation(fields: [workshopId], references: [id], onDelete: Cascade)
+  certification   Certification @relation(fields: [certificationId], references: [id], onDelete: Cascade)
+
+  certificateNumber String?
+  issuedAt          DateTime?
+  expiresAt         DateTime?
+  documentPath      String?
+  verifiedAt        DateTime?
+
+  @@unique([workshopId, certificationId])
+  @@map("workshop_certifications")
+}
+
+model Material {
+  id     String @id @default(cuid())
+  code   String @unique
+  name   String
+  // ACERO | ALUMINIO | INOXIDABLE | PLASTICO | TITANIO | COBRE_LATON | FUNDICION | OTRO
+  family String
+
+  workshops WorkshopMaterial[]
+
+  @@map("materials")
+}
+
+model WorkshopMaterial {
+  id         String   @id @default(cuid())
+  workshopId String
+  materialId String
+  workshop   Workshop @relation(fields: [workshopId], references: [id], onDelete: Cascade)
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([workshopId, materialId])
+  @@map("workshop_materials")
+}
+
+model Equipment {
+  id         String   @id @default(cuid())
+  workshopId String
+  workshop   Workshop @relation(fields: [workshopId], references: [id], onDelete: Cascade)
+
+  name      String
+  category  String // CNC_MILL | CNC_LATHE | EDM | WELDING | PRESS | LASER | CMM | ROBOT | OTRO
+  brand     String?
+  model     String?
+  quantity  Int     @default(1)
+  axes      Int?
+  travelXMm Float?
+  travelYMm Float?
+  travelZMm Float?
+  notes     String?
+
+  createdAt DateTime @default(now())
+
+  @@index([workshopId])
+  @@map("equipment")
+}
+
+// ---------------------------------------------------------------------------
+// SOLICITUDES DE COTIZACION Y LICITACIONES
+//
+// Un solo modelo `Rfq` cubre los dos flujos que pidio el cluster:
+//   kind = "DIRECT"  -> taller A pide cotizacion / manda trabajo a talleres puntuales
+//   kind = "TENDER"  -> licitacion abierta publicada al cluster
+// Comparten partidas, adjuntos, NDA, preguntas y cotizaciones.
+// ---------------------------------------------------------------------------
+
+model Rfq {
+  id         String @id @default(cuid())
+  folio      String @unique // Folio legible: LIC-2026-0001 / RFQ-2026-0001
+  kind       String @default("DIRECT") // DIRECT | TENDER
+  // DIRECT siempre es PRIVATE. TENDER: PUBLIC (todo el cluster) | INVITE_ONLY
+  visibility String @default("PRIVATE")
+
+  buyerWorkshopId String
+  buyerWorkshop   Workshop @relation("RfqBuyer", fields: [buyerWorkshopId], references: [id], onDelete: Cascade)
+  createdById     String
+  createdBy       User     @relation("RfqCreatedBy", fields: [createdById], references: [id])
+
+  title          String
+  // Resumen SIEMPRE publico. Con NDA activo es lo unico que ve quien no ha firmado.
+  publicSummary  String
+  // Detalle tecnico completo. Si requiresNda = true, solo se entrega tras firmar.
+  privateDetails String?
+
+  // DRAFT | PUBLISHED | CLOSED | UNDER_REVIEW | AWARDED | CANCELLED | EXPIRED
+  status String @default("DRAFT")
+
+  processType      String? // Proceso principal, para filtrar el tablero
+  quantity         Int?
+  unit             String  @default("pza")
+  targetPriceCents Int?
+  currency         String  @default("MXN")
+  budgetVisible    Boolean @default(false)
+
+  deliveryCity       String?
+  deliveryState      String?
+  incoterm           String? // EXW | FCA | DAP | DDP ...
+  requiredDeliveryAt DateTime?
+
+  publishedAt      DateTime?
+  // Cierre de recepcion de propuestas (clave en licitaciones)
+  closesAt         DateTime?
+  // Cierre de la ventana de preguntas y respuestas
+  questionsCloseAt DateTime?
+  awardedAt        DateTime?
+  cancelledAt      DateTime?
+  cancelReason     String?
+
+  // Criterios de evaluacion publicados (transparencia en licitaciones)
+  evaluationCriteria String? // JSON: [{criterio, peso}]
+  allowPartialQuotes Boolean @default(false)
+
+  // --- Bloque NDA / confidencialidad ---
+  requiresNda         Boolean      @default(false)
+  ndaTemplateId       String?
+  ndaTemplate         NdaTemplate? @relation(fields: [ndaTemplateId], references: [id])
+  // Clausulas extra que el comprador agrega sobre la plantilla base
+  ndaExtraClauses     String?
+  // Vigencia de la obligacion de confidencialidad, en meses
+  ndaTermMonths       Int?         @default(36)
+  // Control de exportacion: NONE | EAR | ITAR | UNKNOWN  (ver docs/LEGAL.md)
+  exportControlRegime String       @default("NONE")
+  exportControlNotes  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items           RfqItem[]
+  attachments     Attachment[]
+  capabilities    RfqCapability[]
+  invitations     RfqInvitation[]
+  quotes          Quote[]
+  questions       RfqQuestion[]
+  messages        Message[]
+  ndaAcceptances  NdaAcceptance[]
+  assetAccessLogs AssetAccessLog[]
+
+  awardedQuoteId String? @unique
+
+  @@index([kind, status])
+  @@index([buyerWorkshopId])
+  @@index([closesAt])
+  @@map("rfqs")
+}
+
+model RfqItem {
+  id    String @id @default(cuid())
+  rfqId String
+  rfq   Rfq    @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+
+  lineNumber     Int
+  partNumber     String?
+  description    String
+  quantity       Int
+  unit           String  @default("pza")
+  material       String?
+  process        String?
+  toleranceMm    Float?
+  finish         String?
+  notes          String?
+  // Si el detalle de la partida es confidencial se oculta sin NDA firmado
+  isConfidential Boolean @default(false)
+
+  quoteItems QuoteItem[]
+
+  @@unique([rfqId, lineNumber])
+  @@map("rfq_items")
+}
+
+model RfqCapability {
+  id           String     @id @default(cuid())
+  rfqId        String
+  capabilityId String
+  rfq          Rfq        @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  capability   Capability @relation(fields: [capabilityId], references: [id], onDelete: Cascade)
+
+  @@unique([rfqId, capabilityId])
+  @@map("rfq_capabilities")
+}
+
+model RfqInvitation {
+  id         String   @id @default(cuid())
+  rfqId      String
+  workshopId String
+  rfq        Rfq      @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  workshop   Workshop @relation(fields: [workshopId], references: [id], onDelete: Cascade)
+
+  invitedById String
+  invitedBy   User   @relation(fields: [invitedById], references: [id])
+
+  // PENDING | VIEWED | NDA_REQUIRED | NDA_SIGNED | QUOTED | DECLINED | EXPIRED
+  status        String    @default("PENDING")
+  message       String?
+  viewedAt      DateTime?
+  respondedAt   DateTime?
+  declineReason String?
+  createdAt     DateTime  @default(now())
+
+  @@unique([rfqId, workshopId])
+  @@index([workshopId, status])
+  @@map("rfq_invitations")
+}
+
+// ---------------------------------------------------------------------------
+// NDA — NUCLEO DE CONFIDENCIALIDAD
+//
+// Base legal (ver docs/LEGAL.md):
+//   * Codigo de Comercio arts. 89, 89 bis, 90, 93 y 97 — validez, atribucion y
+//     valor probatorio de mensajes de datos y firma electronica.
+//   * LFPPI arts. 163-172 — secreto industrial: la proteccion depende de que el
+//     titular acredite "medidas razonables" de confidencialidad. Cada registro
+//     de esta seccion es precisamente esa evidencia.
+//   * NOM-151-SCFI-2016 — conservacion integra de mensajes de datos.
+// ---------------------------------------------------------------------------
+
+model NdaTemplate {
+  id      String @id @default(cuid())
+  name    String
+  // Version inmutable. Editar una plantilla = crear una fila nueva.
+  version Int    @default(1)
+
+  // Plantilla estandar del cluster (workshopId null) o propia de un taller
+  workshopId  String?
+  workshop    Workshop? @relation(fields: [workshopId], references: [id], onDelete: Cascade)
+  createdById String?
+  createdBy   User?     @relation(fields: [createdById], references: [id])
+
+  bodyMarkdown String
+  // SHA-256 del cuerpo exacto. Permite probar que el texto no cambio.
+  contentHash  String
+
+  governingLaw      String @default("Estados Unidos Mexicanos")
+  jurisdiction      String @default("Chihuahua, Chihuahua")
+  defaultTermMonths Int    @default(36)
+  // Pena convencional sugerida, en centavos MXN (art. 1840 CCF)
+  penaltyCents      Int?
+
+  isPlatformDefault Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  rfqs        Rfq[]
+  acceptances NdaAcceptance[]
+
+  @@unique([workshopId, name, version])
+  @@map("nda_templates")
+}
+
+model NdaAcceptance {
+  id    String @id @default(cuid())
+  rfqId String
+  rfq   Rfq    @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+
+  // Parte receptora: el taller que quiere participar
+  workshopId String
+  workshop   Workshop @relation(fields: [workshopId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+
+  templateId String
+  template   NdaTemplate @relation(fields: [templateId], references: [id])
+
+  // --- Identificacion del firmante en el momento de la firma (snapshot) ---
+  signerName        String
+  signerTitle       String
+  signerEmail       String
+  workshopLegalName String
+  workshopRfc       String?
+
+  // --- Documento exacto que se firmo ---
+  // Se guarda el texto ya renderizado con los datos de las partes, no la
+  // plantilla: es lo unico que permite reproducir el acuerdo tal cual se acepto.
+  renderedText String
+  documentHash String // SHA-256 de renderedText
+
+  // CLICKWRAP | UPLOADED_PDF | EFIRMA_SAT
+  method       String    @default("CLICKWRAP")
+  acceptedAt   DateTime  @default(now())
+  expiresAt    DateTime? // acceptedAt + ndaTermMonths
+  revokedAt    DateTime?
+  revokeReason String?
+
+  // --- Evidencia tecnica (art. 90 CCom: atribucion del mensaje de datos) ---
+  ipAddress         String?
+  userAgent         String?
+  // Sello de la cadena de evidencia: hash(documentHash + eventos + timestamp)
+  evidenceHash      String?
+  // Constancia NOM-151 emitida por un PSC. Nulo hasta contratar el proveedor.
+  nom151ReceiptPath String?
+  nom151IssuedAt    DateTime?
+
+  // Copia firmada subida por el taller cuando method = UPLOADED_PDF
+  signedDocumentPath String?
+
+  events NdaAcceptanceEvent[]
+
+  @@unique([rfqId, workshopId])
+  @@index([workshopId])
+  @@map("nda_acceptances")
+}
+
+// Bitacora granular del acto de firma. Es lo que sostiene el clickwrap frente a
+// una impugnacion: prueba que se mostro el texto, se leyo y se acepto activamente.
+model NdaAcceptanceEvent {
+  id           String        @id @default(cuid())
+  acceptanceId String
+  acceptance   NdaAcceptance @relation(fields: [acceptanceId], references: [id], onDelete: Cascade)
+
+  // TERMS_DISPLAYED | SCROLLED_TO_END | CHECKBOX_CHECKED | IDENTITY_CONFIRMED | SUBMITTED
+  type      String
+  payload   String? // JSON libre
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([acceptanceId])
+  @@map("nda_acceptance_events")
+}
+
+// ---------------------------------------------------------------------------
+// ARCHIVOS Y TRAZABILIDAD DE ACCESO
+// ---------------------------------------------------------------------------
+
+model Attachment {
+  id    String @id @default(cuid())
+  rfqId String
+  rfq   Rfq    @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+
+  uploadedById String
+  uploadedBy   User   @relation(fields: [uploadedById], references: [id])
+
+  filename    String
+  mimeType    String
+  sizeBytes   Int
+  storagePath String
+  sha256      String
+
+  // PUBLIC | NDA_PROTECTED  — PUBLIC solo debe usarse para material sin secreto
+  confidentiality     String  @default("NDA_PROTECTED")
+  isExportControlled  Boolean @default(false)
+  description         String?
+  // Marca de agua dinamica al descargar (nombre del taller + folio + fecha)
+  watermarkOnDownload Boolean @default(true)
+
+  createdAt DateTime @default(now())
+
+  accessLogs AssetAccessLog[]
+
+  @@index([rfqId])
+  @@map("attachments")
+}
+
+// Quien vio o descargo material protegido. Evidencia directa de control de acceso.
+model AssetAccessLog {
+  id           String      @id @default(cuid())
+  attachmentId String?
+  attachment   Attachment? @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  rfqId        String
+  rfq          Rfq         @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  workshopId String
+  workshop   Workshop @relation(fields: [workshopId], references: [id])
+
+  // VIEW_DETAILS | DOWNLOAD | PREVIEW | DENIED_NO_NDA
+  action    String
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([rfqId])
+  @@index([attachmentId])
+  @@map("asset_access_logs")
+}
+
+// ---------------------------------------------------------------------------
+// COTIZACIONES
+// ---------------------------------------------------------------------------
+
+model Quote {
+  id    String @id @default(cuid())
+  rfqId String
+  rfq   Rfq    @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+
+  workshopId  String
+  workshop    Workshop @relation(fields: [workshopId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+
+  folio String @unique
+
+  // DRAFT | SUBMITTED | WITHDRAWN | SHORTLISTED | AWARDED | REJECTED
+  status String @default("DRAFT")
+
+  totalCents    Int
+  currency      String    @default("MXN")
+  taxIncluded   Boolean   @default(false)
+  leadTimeDays  Int
+  validUntil    DateTime?
+  paymentTerms  String?
+  incoterm      String?
+  notes         String?
+  // Comentario del comprador al rechazar / adjudicar
+  buyerFeedback String?
+
+  submittedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  items    QuoteItem[]
+  messages Message[]
+
+  @@unique([rfqId, workshopId])
+  @@index([workshopId, status])
+  @@map("quotes")
+}
+
+model QuoteItem {
+  id      String @id @default(cuid())
+  quoteId String
+  quote   Quote  @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  rfqItemId String
+  rfqItem   RfqItem @relation(fields: [rfqItemId], references: [id], onDelete: Cascade)
+
+  unitPriceCents Int
+  quantity       Int
+  leadTimeDays   Int?
+  notes          String?
+
+  @@unique([quoteId, rfqItemId])
+  @@map("quote_items")
+}
+
+// ---------------------------------------------------------------------------
+// COMUNICACION
+// ---------------------------------------------------------------------------
+
+// Preguntas de aclaracion. En licitaciones la respuesta se publica a todos los
+// participantes para no dar ventaja informativa a un solo taller.
+model RfqQuestion {
+  id    String @id @default(cuid())
+  rfqId String
+  rfq   Rfq    @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+
+  askedByWorkshopId String
+  askedByWorkshop   Workshop @relation(fields: [askedByWorkshopId], references: [id], onDelete: Cascade)
+
+  question   String
+  answer     String?
+  answeredAt DateTime?
+  isPublic   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+
+  @@index([rfqId])
+  @@map("rfq_questions")
+}
+
+model Message {
+  id    String @id @default(cuid())
+  rfqId String
+  rfq   Rfq    @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+
+  quoteId String?
+  quote   Quote?  @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  fromWorkshopId String
+  fromWorkshop   Workshop @relation("MessageFrom", fields: [fromWorkshopId], references: [id], onDelete: Cascade)
+  toWorkshopId   String
+  toWorkshop     Workshop @relation("MessageTo", fields: [toWorkshopId], references: [id], onDelete: Cascade)
+
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id])
+
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([rfqId])
+  @@index([toWorkshopId, readAt])
+  @@map("messages")
+}
+
+model Notification {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type      String // NEW_TENDER | INVITATION | QUOTE_RECEIVED | NDA_SIGNED | AWARDED | MESSAGE ...
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+// ---------------------------------------------------------------------------
+// AUDITORIA — append only
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id String @id @default(cuid())
+
+  actorUserId     String?
+  actorUser       User?     @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorWorkshopId String?
+  actorWorkshop   Workshop? @relation(fields: [actorWorkshopId], references: [id], onDelete: SetNull)
+
+  action     String // nda.signed, rfq.published, quote.submitted, attachment.downloaded ...
+  entityType String
+  entityId   String
+  metadata   String? // JSON
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([action])
+  @@map("audit_logs")
+}

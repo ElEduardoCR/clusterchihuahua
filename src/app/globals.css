@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+/* Paleta industrial: acero frío + ámbar de señalización. Un solo tema claro,
+   legible en piso de planta y en oficina. */
+@theme {
+  --color-steel-50: #f6f7f9;
+  --color-steel-100: #eceef2;
+  --color-steel-200: #d5dae2;
+  --color-steel-300: #b0b9c8;
+  --color-steel-400: #8593a8;
+  --color-steel-500: #66758d;
+  --color-steel-600: #515e74;
+  --color-steel-700: #424c5e;
+  --color-steel-800: #394150;
+  --color-steel-900: #1e2430;
+  --color-steel-950: #12161f;
+
+  --color-amber-brand: #d97706;
+  --color-amber-brand-dark: #b45309;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono-jet), ui-monospace, SFMono-Regular, monospace;
+}
+
+html,
+body {
+  background: var(--color-steel-50);
+  color: var(--color-steel-900);
+}
+
+/* Franja diagonal de advertencia para bloques confidenciales */
+.confidencial-stripe {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(217, 119, 6, 0.09) 0px,
+    rgba(217, 119, 6, 0.09) 10px,
+    transparent 10px,
+    transparent 20px
+  );
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
